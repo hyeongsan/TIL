@@ -398,11 +398,17 @@ if (synth) {
   const btns = new Map();
   let playAll = false, idx = -1;
   let gen = 0, curStep = null, curOnDone = null, curChunks = [], curChunkIdx = 0, isPaused = false;
-  const setBtn = (s, on) => { const b = btns.get(s); if (b) { b.textContent = on ? "■ 정지" : "🔊 요약 듣기"; b.setAttribute("aria-pressed", on); } };
+  const setBtnState = (s, state) => {
+    const b = btns.get(s); if (!b) return;
+    if (state === "playing") { b.textContent = "■ 정지"; b.setAttribute("aria-pressed", "true"); }
+    else if (state === "paused") { b.textContent = "▶ 이어듣기"; b.setAttribute("aria-pressed", "true"); }
+    else { b.textContent = "🔊 요약 듣기"; b.setAttribute("aria-pressed", "false"); }
+  };
   const allBtn = document.createElement("button");
   const setAllBtn = on => { allBtn.textContent = on ? "⏸ 멈춤" : "🔊 전체 요약 듣기"; allBtn.setAttribute("aria-pressed", on); };
-  const clearHighlight = () => steps.forEach(s => { s.classList.remove("cg-speaking"); setBtn(s, false); });
+  const clearHighlight = () => steps.forEach(s => { s.classList.remove("cg-speaking"); setBtnState(s, "idle"); });
   const rate = () => Number(localStorage.getItem("cg:rate")) || 1;
+  const curLabel = () => "듣는 중 — " + (curStep?.querySelector("h2")?.textContent || "");
 
   const stopAll = () => {
     gen++;
@@ -416,7 +422,7 @@ if (synth) {
 
   const finishStep = myGen => {
     if (myGen !== gen) return;
-    if (curStep) { curStep.classList.remove("cg-speaking"); setBtn(curStep, false); }
+    if (curStep) { curStep.classList.remove("cg-speaking"); setBtnState(curStep, "idle"); }
     const cb = curOnDone; curStep = null; curOnDone = null; curChunks = []; curChunkIdx = 0; isPaused = false;
     if (cb) cb(); else hideFix();
   };
@@ -424,7 +430,7 @@ if (synth) {
   const failStep = myGen => {
     if (myGen !== gen) return;
     if (playAll) { stopAll(); return; }
-    if (curStep) { curStep.classList.remove("cg-speaking"); setBtn(curStep, false); }
+    if (curStep) { curStep.classList.remove("cg-speaking"); setBtnState(curStep, "idle"); }
     curStep = null; curOnDone = null; curChunks = []; curChunkIdx = 0; isPaused = false;
     hideFix();
   };
@@ -446,9 +452,9 @@ if (synth) {
     synth.cancel();
     clearHighlight();
     curStep = s; curOnDone = onEnd; curChunks = sectionChunks(s); curChunkIdx = 0; isPaused = false;
-    s.classList.add("cg-speaking"); setBtn(s, true);
+    s.classList.add("cg-speaking"); setBtnState(s, "playing");
     s.scrollIntoView({behavior:"smooth", block:"center"});
-    fixLabel.textContent = "듣는 중 — " + (s.querySelector("h2")?.textContent || "");
+    fixLabel.textContent = curLabel();
     setToggleIcon(false);
     showFix();
     speakChunk(myGen);
@@ -463,9 +469,18 @@ if (synth) {
   steps.forEach(s => {
     const b = document.createElement("button"); b.type = "button"; b.className = "cg-listen"; b.textContent = "🔊 요약 듣기"; b.setAttribute("aria-pressed","false");
     b.onclick = () => {
-      if (s.classList.contains("cg-speaking")) { stopAll(); return; }
-      playAll = false;
-      speak(s);
+      if (curStep === s) {
+        if (isPaused) {
+          isPaused = false; setToggleIcon(false); setBtnState(s, "playing"); fixLabel.textContent = curLabel();
+          gen++; const myGen = gen;
+          speakChunk(myGen);
+        } else {
+          stopAll();
+        }
+      } else {
+        playAll = false;
+        speak(s);
+      }
     };
     btns.set(s, b);
     s.querySelector(".sh").appendChild(b);
@@ -486,9 +501,13 @@ if (synth) {
       synth.cancel();
       isPaused = true;
       setToggleIcon(true);
+      setBtnState(curStep, "paused");
+      fixLabel.textContent = "일시정지 — " + (curStep.querySelector("h2")?.textContent || "");
     } else {
       isPaused = false;
       setToggleIcon(false);
+      setBtnState(curStep, "playing");
+      fixLabel.textContent = curLabel();
       gen++; const myGen = gen;
       speakChunk(myGen);
     }
@@ -503,7 +522,7 @@ if (synth) {
   sel.onchange = () => localStorage.setItem("cg:rate", sel.value);
   const bar = document.createElement("div"); bar.className = "wrap cg-tts-bar";
   bar.appendChild(allBtn); bar.appendChild(sel);
-  const hint = document.createElement("span"); hint.className = "hint"; hint.textContent = "각 단계 버튼으로 하나씩, 전체 듣기로 처음부터 끝까지. 재생 중엔 화면 위쪽 버튼으로 일시정지/재생할 수 있어요.";
+  const hint = document.createElement("span"); hint.className = "hint"; hint.textContent = "각 단계 버튼으로 하나씩, 전체 듣기로 처음부터 끝까지. 재생 중엔 화면 위쪽 버튼으로 일시정지하고, 같은 버튼으로 이어들을 수 있어요.";
   bar.appendChild(hint);
   const resumeBar = document.querySelector(".cg-bar");
   const nav = document.querySelector("nav.steps");
