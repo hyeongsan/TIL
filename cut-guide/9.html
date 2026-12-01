@@ -422,8 +422,8 @@ const synth = window.speechSynthesis;
 if (synth) {
   const steps = [...document.querySelectorAll(".step")];
   const clean = t => t.replace(/\s+/g," ").trim();
-  const sectionText = s => {
-    const h2 = s.querySelector("h2")?.textContent || "";
+  const sectionChunks = s => {
+    const h2 = clean(s.querySelector("h2")?.textContent || "");
     const txt = s.querySelector(".txt");
     const parts = [];
     if (txt) {
@@ -431,15 +431,15 @@ if (synth) {
         if (el.tagName === "UL") {
           [...el.children].forEach(li => { const t = clean(li.textContent); if (t) parts.push(t); });
         } else if (el.classList.contains("tip")) {
-          parts.push("팁. " + clean(el.textContent));
+          const t = clean(el.textContent); if (t) parts.push("팁. " + t);
         } else if (el.classList.contains("warn")) {
-          parts.push("주의. " + clean(el.textContent));
+          const t = clean(el.textContent); if (t) parts.push("주의. " + t);
         } else {
           const t = clean(el.textContent); if (t) parts.push(t);
         }
       });
     }
-    return clean([clean(h2), ...parts].join(". "));
+    return [h2, ...parts].filter(Boolean);
   };
 
   const fix = document.createElement("div"); fix.className = "cg-fix"; fix.id = "cg-fix";
@@ -454,33 +454,69 @@ if (synth) {
 
   const btns = new Map();
   let playAll = false, idx = -1;
+  let gen = 0, curStep = null, curOnDone = null, curChunks = [], curChunkIdx = 0, isPaused = false;
   const setBtn = (s, on) => { const b = btns.get(s); if (b) { b.textContent = on ? "■ 정지" : "🔊 요약 듣기"; b.setAttribute("aria-pressed", on); } };
   const allBtn = document.createElement("button");
   const setAllBtn = on => { allBtn.textContent = on ? "⏸ 멈춤" : "🔊 전체 요약 듣기"; allBtn.setAttribute("aria-pressed", on); };
   const clearHighlight = () => steps.forEach(s => { s.classList.remove("cg-speaking"); setBtn(s, false); });
-  const stopAll = () => { playAll = false; idx = -1; synth.cancel(); clearHighlight(); setAllBtn(false); hideFix(); };
   const rate = () => Number(localStorage.getItem("cg:rate")) || 1;
-  const speak = (s, onEnd) => {
+
+  const stopAll = () => {
+    gen++;
+    playAll = false; idx = -1; isPaused = false;
     synth.cancel();
     clearHighlight();
-    const u = new SpeechSynthesisUtterance(sectionText(s));
+    setAllBtn(false);
+    hideFix();
+    curStep = null; curOnDone = null; curChunks = []; curChunkIdx = 0;
+  };
+
+  const finishStep = myGen => {
+    if (myGen !== gen) return;
+    if (curStep) { curStep.classList.remove("cg-speaking"); setBtn(curStep, false); }
+    const cb = curOnDone; curStep = null; curOnDone = null; curChunks = []; curChunkIdx = 0; isPaused = false;
+    if (cb) cb(); else hideFix();
+  };
+
+  const failStep = myGen => {
+    if (myGen !== gen) return;
+    if (playAll) { stopAll(); return; }
+    if (curStep) { curStep.classList.remove("cg-speaking"); setBtn(curStep, false); }
+    curStep = null; curOnDone = null; curChunks = []; curChunkIdx = 0; isPaused = false;
+    hideFix();
+  };
+
+  const speakChunk = myGen => {
+    if (myGen !== gen) return;
+    if (curChunkIdx >= curChunks.length) { finishStep(myGen); return; }
+    const u = new SpeechSynthesisUtterance(curChunks[curChunkIdx]);
     u.lang = "ko-KR"; u.rate = rate();
     const kv = synth.getVoices().find(v => v.lang && v.lang.startsWith("ko"));
     if (kv) u.voice = kv;
+    u.onend = () => { if (myGen !== gen) return; curChunkIdx++; speakChunk(myGen); };
+    u.onerror = () => { failStep(myGen); };
+    synth.speak(u);
+  };
+
+  const speak = (s, onEnd) => {
+    gen++; const myGen = gen;
+    synth.cancel();
+    clearHighlight();
+    curStep = s; curOnDone = onEnd; curChunks = sectionChunks(s); curChunkIdx = 0; isPaused = false;
     s.classList.add("cg-speaking"); setBtn(s, true);
     s.scrollIntoView({behavior:"smooth", block:"center"});
     fixLabel.textContent = "듣는 중 — " + (s.querySelector("h2")?.textContent || "");
     setToggleIcon(false);
     showFix();
-    u.onend = () => { s.classList.remove("cg-speaking"); setBtn(s, false); if (onEnd) onEnd(); else hideFix(); };
-    u.onerror = () => { if (playAll) stopAll(); else { s.classList.remove("cg-speaking"); setBtn(s, false); hideFix(); } };
-    synth.speak(u);
+    speakChunk(myGen);
   };
+
   const playNext = () => {
     idx++;
     if (!playAll || idx >= steps.length) { stopAll(); return; }
     speak(steps[idx], playNext);
   };
+
   steps.forEach(s => {
     const b = document.createElement("button"); b.type = "button"; b.className = "cg-listen"; b.textContent = "🔊 요약 듣기"; b.setAttribute("aria-pressed","false");
     b.onclick = () => {
@@ -491,6 +527,7 @@ if (synth) {
     btns.set(s, b);
     s.querySelector(".sh").appendChild(b);
   });
+
   allBtn.type = "button"; setAllBtn(false);
   allBtn.onclick = () => {
     if (playAll) { stopAll(); return; }
@@ -498,11 +535,23 @@ if (synth) {
     idx = -1;
     playNext();
   };
+
   fixToggle.onclick = () => {
-    if (synth.paused) { synth.resume(); setToggleIcon(false); }
-    else if (synth.speaking) { synth.pause(); setToggleIcon(true); }
+    if (!curStep) return;
+    if (!isPaused) {
+      gen++;
+      synth.cancel();
+      isPaused = true;
+      setToggleIcon(true);
+    } else {
+      isPaused = false;
+      setToggleIcon(false);
+      gen++; const myGen = gen;
+      speakChunk(myGen);
+    }
   };
   fixStop.onclick = () => stopAll();
+
   const sel = document.createElement("select"); sel.setAttribute("aria-label","배속");
   [["0.85","0.85배"],["1","1배"],["1.25","1.25배"],["1.5","1.5배"]].forEach(([v,l]) => {
     const o = document.createElement("option"); o.value = v; o.textContent = l; sel.appendChild(o);
