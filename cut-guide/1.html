@@ -570,11 +570,31 @@ if (synth) {
   sel.onchange = () => localStorage.setItem("cg:rate", sel.value);
   const bar = document.createElement("div"); bar.className = "wrap cg-tts-bar";
   bar.appendChild(allBtn); bar.appendChild(sel);
-  const hint = document.createElement("span"); hint.className = "hint"; hint.textContent = "각 단계 버튼으로 하나씩, 전체 듣기로 처음부터 끝까지";
+  const hint = document.createElement("span"); hint.className = "hint"; hint.textContent = "각 단계 버튼으로 하나씩, 전체 듣기로 처음부터 끝까지 · 화면을 누르고 있으면 일시정지, 떼면 다시 재생";
   bar.appendChild(hint);
   const resumeBar = document.querySelector(".cg-bar");
   const nav = document.querySelector("nav.steps");
   (resumeBar || nav)?.insertAdjacentElement("afterend", bar);
   addEventListener("pagehide", () => synth.cancel());
+}
+}</script><script id="cg-tts-hold-js">{
+const synth = window.speechSynthesis;
+if (synth) {
+  const blocked = el => !!(el.closest && el.closest("button,a,select,input,textarea,label,dialog"));
+  let holding = false;
+  const start = e => {
+    if (holding || blocked(e.target) || !synth.speaking) return;
+    synth.pause();
+    holding = true;
+  };
+  const end = () => {
+    if (!holding) return;
+    holding = false;
+    synth.resume();
+  };
+  document.addEventListener("pointerdown", start);
+  addEventListener("pointerup", end);
+  addEventListener("pointercancel", end);
+  addEventListener("blur", end);
 }
 }</script></body></html>
