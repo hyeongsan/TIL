@@ -121,6 +121,18 @@ nav.steps a.dn em::after{content:" ✓";color:#2f7d4f}
 .cg-bar a{color:var(--acc);font-weight:700;white-space:nowrap}
 .cg-bar button{min-height:36px;padding:0 12px;border-radius:99px;border:1px solid var(--line);background:none;color:var(--mut);font:13px "Noto Sans KR",sans-serif;cursor:pointer}
 @media(max-width:600px){.sh{flex-wrap:wrap}.cg-done{margin-left:0}}
+</style><style id="cg-tts-css">
+.cg-listen{margin-left:8px;flex:none;min-height:36px;padding:0 12px;border-radius:99px;border:1px solid var(--line);background:none;color:var(--acc);font:500 13px "Noto Sans KR",sans-serif;cursor:pointer;white-space:nowrap}
+.cg-listen:hover{border-color:var(--acc)}.cg-listen:focus-visible{outline:3px solid #e2a628;outline-offset:2px}
+.cg-listen[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#fff}
+.step.cg-speaking{outline:2px solid var(--acc);outline-offset:6px;border-radius:10px}
+.cg-tts-bar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:10px 0 14px;font-size:14px}
+.cg-tts-bar button{min-height:38px;padding:0 16px;border-radius:99px;border:1px solid var(--acc);background:none;color:var(--acc);font:700 14px "Noto Sans KR",sans-serif;cursor:pointer}
+.cg-tts-bar button[aria-pressed=true]{background:var(--acc);color:#fff}
+.cg-tts-bar button:focus-visible{outline:3px solid #e2a628;outline-offset:2px}
+.cg-tts-bar select{min-height:38px;border-radius:99px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:0 10px;font:13px "Noto Sans KR",sans-serif}
+.cg-tts-bar .hint{color:var(--mut);font-size:12px}
+@media(max-width:600px){.cg-listen{margin-left:0}}
 </style></head><body>
 
 <div class="gsw"><div class="wrap"><a href="./">← 목록</a><a href="1.html" class="">1 · 투블럭 상고 (숱 많고 뜨는 머리)</a><a href="2.html" class="">2 · 남자 커트 공식 (5C)</a><a href="3.html" class="">3 · 학생 투블럭 상고</a><a href="4.html" class="">4 · 남자머리 망하지 않게 (미르쌤)</a><a href="5.html" class="">5 · 원블럭·투블럭 층 이해</a><a href="6.html" class="">6 · 남자 짧은 머리 (미르쌤)</a><a href="7.html" class="on">7 · 리프컷 (미르쌤)</a><a href="8.html" class="">8 · 여자 숏컷 (미르쌤)</a><a href="9.html" class="">9 · 박규영 단발 (미르쌤)</a><a href="10.html" class="">10 · 중단발 레이어드컷 (미르쌤)</a><a href="11.html" class="">11 · 사모님 보브컷 (미남들)</a></div></div>
@@ -436,4 +448,86 @@ const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){D.last
 steps.forEach(x=>io.observe(x));
 addEventListener("pagehide",paint);
 paint();
+}</script><script id="cg-tts-js">{
+const synth = window.speechSynthesis;
+if (synth) {
+  const steps = [...document.querySelectorAll(".step")];
+  const clean = t => t.replace(/\s+/g," ").trim();
+  const sectionText = s => {
+    const h2 = s.querySelector("h2")?.textContent || "";
+    const txt = s.querySelector(".txt");
+    const parts = [];
+    if (txt) {
+      [...txt.children].forEach(el => {
+        if (el.tagName === "UL") {
+          [...el.children].forEach(li => { const t = clean(li.textContent); if (t) parts.push(t); });
+        } else if (el.classList.contains("tip")) {
+          parts.push("팁. " + clean(el.textContent));
+        } else if (el.classList.contains("warn")) {
+          parts.push("주의. " + clean(el.textContent));
+        } else {
+          const t = clean(el.textContent); if (t) parts.push(t);
+        }
+      });
+    }
+    return clean([clean(h2), ...parts].join(". "));
+  };
+  const btns = new Map();
+  let playAll = false, idx = -1;
+  const setBtn = (s, on) => { const b = btns.get(s); if (b) { b.textContent = on ? "■ 정지" : "🔊 요약 듣기"; b.setAttribute("aria-pressed", on); } };
+  const allBtn = document.createElement("button");
+  const setAllBtn = on => { allBtn.textContent = on ? "⏸ 멈춤" : "🔊 전체 요약 듣기"; allBtn.setAttribute("aria-pressed", on); };
+  const clearHighlight = () => steps.forEach(s => { s.classList.remove("cg-speaking"); setBtn(s, false); });
+  const stopAll = () => { playAll = false; idx = -1; synth.cancel(); clearHighlight(); setAllBtn(false); };
+  const rate = () => Number(localStorage.getItem("cg:rate")) || 1;
+  const speak = (s, onEnd) => {
+    synth.cancel();
+    clearHighlight();
+    const u = new SpeechSynthesisUtterance(sectionText(s));
+    u.lang = "ko-KR"; u.rate = rate();
+    const kv = synth.getVoices().find(v => v.lang && v.lang.startsWith("ko"));
+    if (kv) u.voice = kv;
+    s.classList.add("cg-speaking"); setBtn(s, true);
+    s.scrollIntoView({behavior:"smooth", block:"center"});
+    u.onend = () => { s.classList.remove("cg-speaking"); setBtn(s, false); onEnd && onEnd(); };
+    u.onerror = () => { if (playAll) stopAll(); else { s.classList.remove("cg-speaking"); setBtn(s, false); } };
+    synth.speak(u);
+  };
+  const playNext = () => {
+    idx++;
+    if (!playAll || idx >= steps.length) { stopAll(); return; }
+    speak(steps[idx], playNext);
+  };
+  steps.forEach(s => {
+    const b = document.createElement("button"); b.type = "button"; b.className = "cg-listen"; b.textContent = "🔊 요약 듣기"; b.setAttribute("aria-pressed","false");
+    b.onclick = () => {
+      if (s.classList.contains("cg-speaking")) { stopAll(); return; }
+      playAll = false;
+      speak(s);
+    };
+    btns.set(s, b);
+    s.querySelector(".sh").appendChild(b);
+  });
+  allBtn.type = "button"; setAllBtn(false);
+  allBtn.onclick = () => {
+    if (playAll) { stopAll(); return; }
+    playAll = true; setAllBtn(true);
+    idx = -1;
+    playNext();
+  };
+  const sel = document.createElement("select"); sel.setAttribute("aria-label","배속");
+  [["0.85","0.85배"],["1","1배"],["1.25","1.25배"],["1.5","1.5배"]].forEach(([v,l]) => {
+    const o = document.createElement("option"); o.value = v; o.textContent = l; sel.appendChild(o);
+  });
+  sel.value = String(rate());
+  sel.onchange = () => localStorage.setItem("cg:rate", sel.value);
+  const bar = document.createElement("div"); bar.className = "wrap cg-tts-bar";
+  bar.appendChild(allBtn); bar.appendChild(sel);
+  const hint = document.createElement("span"); hint.className = "hint"; hint.textContent = "각 단계 버튼으로 하나씩, 전체 듣기로 처음부터 끝까지";
+  bar.appendChild(hint);
+  const resumeBar = document.querySelector(".cg-bar");
+  const nav = document.querySelector("nav.steps");
+  (resumeBar || nav)?.insertAdjacentElement("afterend", bar);
+  addEventListener("pagehide", () => synth.cancel());
+}
 }</script></body></html>
